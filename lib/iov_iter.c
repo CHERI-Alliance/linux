@@ -14,17 +14,34 @@
 #include <linux/iov_iter.h>
 
 static __always_inline
-size_t copy_to_user_iter(void __user *iter_to, size_t progress,
-			 size_t len, void *from, void *priv2)
+size_t __copy_to_user_iter(void __user *iter_to, size_t progress,
+			 size_t len, void *from, void *priv2, bool with_tags)
 {
 	if (should_fail_usercopy())
 		return len;
 	if (access_ok(iter_to, len)) {
 		from += progress;
 		instrument_copy_to_user(iter_to, from, len);
-		len = raw_copy_to_user(iter_to, from, len);
+		if (with_tags)
+			len = raw_copy_to_user_with_captags(iter_to, from, len);
+		else
+			len = raw_copy_to_user(iter_to, from, len);
 	}
 	return len;
+}
+
+static __always_inline
+size_t copy_to_user_iter(void __user *iter_to, size_t progress,
+			 size_t len, void *from, void *priv2)
+{
+	return __copy_to_user_iter(iter_to, progress, len, from, priv2, false);
+}
+
+static __always_inline
+size_t copy_to_user_iter_with_ptr(void __user *iter_to, size_t progress,
+				  size_t len, void *from, void *priv2)
+{
+	return __copy_to_user_iter(iter_to, progress, len, from, priv2, true);
 }
 
 static __always_inline
@@ -195,7 +212,9 @@ size_t _copy_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 	if (user_backed_iter(i))
 		might_fault();
 	return iterate_and_advance(i, bytes, (void *)addr,
-				   copy_to_user_iter, memcpy_to_iter);
+				   i->with_tags ? copy_to_user_iter_with_ptr
+						: copy_to_user_iter,
+				   memcpy_to_iter);
 }
 EXPORT_SYMBOL(_copy_to_iter);
 
@@ -249,6 +268,7 @@ size_t _copy_mc_to_iter(const void *addr, size_t bytes, struct iov_iter *i)
 		return 0;
 	if (user_backed_iter(i))
 		might_fault();
+	WARN_ON_ONCE(i->with_tags);
 	return iterate_and_advance(i, bytes, (void *)addr,
 				   copy_to_user_iter_mc, memcpy_to_iter_mc);
 }
@@ -258,6 +278,7 @@ EXPORT_SYMBOL_GPL(_copy_mc_to_iter);
 static __always_inline
 size_t __copy_from_iter(void *addr, size_t bytes, struct iov_iter *i)
 {
+	WARN_ON_ONCE(i->with_tags);
 	return iterate_and_advance(i, bytes, addr,
 				   copy_from_user_iter, memcpy_from_iter);
 }
@@ -284,6 +305,8 @@ size_t _copy_from_iter_nocache(void *addr, size_t bytes, struct iov_iter *i)
 {
 	if (WARN_ON_ONCE(!i->data_source))
 		return 0;
+
+	WARN_ON_ONCE(i->with_tags);
 
 	return iterate_and_advance(i, bytes, addr,
 				   copy_from_user_iter_nocache,
@@ -327,6 +350,7 @@ size_t _copy_from_iter_flushcache(void *addr, size_t bytes, struct iov_iter *i)
 {
 	if (WARN_ON_ONCE(!i->data_source))
 		return 0;
+	WARN_ON_ONCE(i->with_tags);
 
 	return iterate_and_advance(i, bytes, addr,
 				   copy_from_user_iter_flushcache,
@@ -396,6 +420,7 @@ size_t copy_page_to_iter_nofault(struct page *page, unsigned offset, size_t byte
 		return 0;
 	if (WARN_ON_ONCE(i->data_source))
 		return 0;
+	WARN_ON_ONCE(i->with_tags);
 	page += offset / PAGE_SIZE; // first subpage
 	offset %= PAGE_SIZE;
 	while (1) {

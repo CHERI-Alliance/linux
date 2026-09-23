@@ -1292,7 +1292,7 @@ static int do_mq_notify(mqd_t mqdes, const struct sigevent *notification)
 			if (!nc)
 				return -ENOMEM;
 
-			if (copy_from_user(nc->data,
+			if (copy_from_user_with_ptr(nc->data,
 					notification->sigev_value.sival_ptr,
 					NOTIFY_COOKIE_LEN)) {
 				kfree_skb(nc);

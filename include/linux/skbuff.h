@@ -4248,6 +4248,20 @@ static inline int skb_copy_datagram_msg(const struct sk_buff *from, int offset,
 {
 	return skb_copy_datagram_iter(from, offset, &msg->msg_iter, size);
 }
+static inline int skb_copy_datagram_msg_with_ptr(const struct sk_buff *from,
+						 int offset,
+						 struct msghdr *msg, int size)
+{
+	int ret;
+
+	WARN_ON_ONCE(msg->msg_iter.with_tags);
+
+	msg->msg_iter.with_tags = true;
+	ret = skb_copy_datagram_iter(from, offset, &msg->msg_iter, size);
+	msg->msg_iter.with_tags = false;
+
+	return ret;
+}
 int skb_copy_and_csum_datagram_msg(struct sk_buff *skb, int hlen,
 				   struct msghdr *msg);
 int skb_copy_and_crc32c_datagram_iter(const struct sk_buff *skb, int offset,
